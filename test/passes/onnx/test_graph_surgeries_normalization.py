@@ -354,3 +354,15 @@ def test_fuse_layer_normalization_respects_keepdims(tmp_path, include_bias, drop
     counts = _count_ops(output)
     assert counts["LayerNormalization"] == int(dropped_axis is None)
     assert counts["ReduceMean"] == (0 if dropped_axis is None else 2)
+
+
+@pytest.mark.parametrize(
+    ("op_type", "surgeon"),
+    [("LayerNormalization", "FuseSkipLayerNormalization"), ("RMSNormalization", "FuseSkipRMSNormalization")],
+)
+def test_skip_normalization_preserves_nonstandard_add(tmp_path, op_type, surgeon):
+    model = _build_skip_normalization(op_type)
+    model.graph.node[0].domain = "example.custom"
+    model.opset_import.append(helper.make_opsetid("example.custom", 1))
+    output = _run_surgery(model, tmp_path, surgeon, "custom_add")
+    assert [(node.domain, node.op_type) for node in output.graph.node] == [("example.custom", "Add"), ("", op_type)]

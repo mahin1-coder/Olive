@@ -209,3 +209,11 @@ def test_fuse_bias_gelu_matches_exact_gelu_numerically(tmp_path):
     actual = InferenceSession(rewritten.SerializeToString(), providers=["CPUExecutionProvider"]).run(None, inputs)[0]
 
     np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
+def test_fuse_bias_gelu_preserves_nonstandard_add(tmp_path):
+    model = _build_bias_gelu()
+    model.graph.node[0].domain = "example.custom"
+    model.opset_import.append(helper.make_opsetid("example.custom", 1))
+    output = _run_surgery(model, tmp_path, "FuseBiasGelu", "custom_add")
+    assert [(node.domain, node.op_type) for node in output.graph.node] == [("example.custom", "Add"), ("", "Gelu")]

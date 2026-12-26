@@ -144,7 +144,7 @@ def _skip_normalization_inputs(add):
 def _check_skip_input(add_output, norm_output, norm_op_type: str, weight, bias=None):
     result = pattern.MatchResult()
     add = add_output.producer()
-    if add is None or add.op_type != "Add":
+    if add is None or add.op_type != "Add" or add.domain not in ("", "ai.onnx"):
         return result.fail(f"Input to {norm_op_type} is not produced by Add")
 
     data, skip, error = _skip_normalization_inputs(add)

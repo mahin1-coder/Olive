@@ -158,7 +158,7 @@ class _AddGeluToBiasGelu(ReplacedAddCleanupMixin, pattern.RewriteRuleClassBase):
             return result.fail(f"Gelu uses approximate='{approximate_value}', BiasGelu requires exact Gelu")
 
         add = add_output.producer()
-        if add is None or add.op_type != "Add":
+        if add is None or add.op_type != "Add" or add.domain not in ("", "ai.onnx"):
             return result.fail("Input to Gelu is not produced by Add")
 
         uses = list(add_output.uses())
