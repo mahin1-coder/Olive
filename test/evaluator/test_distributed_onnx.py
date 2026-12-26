@@ -69,3 +69,30 @@ def test_distributed_latency_counts_every_measured_run(monkeypatch, worker, warm
     assert model.prepare_session.return_value.run.call_count == warmup + repeats
     assert len(times) == repeats
     assert all(duration >= 0 for duration in times)
+
+
+@pytest.mark.parametrize("task", ["accuracy", "latency"])
+@pytest.mark.parametrize("settings", [None, {"io_bind": False}])
+def test_distributed_workers_accept_optional_settings(monkeypatch, worker, task, settings):
+    config, model = worker
+    config.update(inference_settings=settings, providers="CUDAExecutionProvider")
+    monkeypatch.setattr(oe, "get_latency_config_from_metric", lambda _: (0, 1, 0))
+    getattr(oe.OnnxEvaluator, f"_evaluate_distributed_{task}_worker")(config)
+    actual = model.prepare_session.call_args.kwargs["inference_settings"]
+    assert actual["execution_provider"] == ["CUDAExecutionProvider"]
+    assert actual["provider_options"] == [{"device_id": "1"}]
+    if settings is not None:
+        assert settings == {"io_bind": False}
+        assert actual["io_bind"] is False
+
+
+@pytest.mark.parametrize("task", ["accuracy", "latency"])
+@pytest.mark.parametrize("settings", [None, {"execution_provider": ["CPUExecutionProvider"], "provider_options": [{}]}])
+def test_distributed_workers_leave_default_providers_to_model(monkeypatch, worker, task, settings):
+    config, model = worker
+    config.update(inference_settings=settings, providers=None)
+    monkeypatch.setattr(oe, "get_latency_config_from_metric", lambda _: (0, 1, 0))
+    getattr(oe.OnnxEvaluator, f"_evaluate_distributed_{task}_worker")(config)
+    actual = model.prepare_session.call_args.kwargs
+    assert actual["inference_settings"] == (settings or {})
+    assert actual["rank"] == 1

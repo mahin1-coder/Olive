@@ -1495,12 +1495,25 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
         return latencies
 
     @staticmethod
+    def _distributed_inference_settings(config, local_rank):
+        settings = dict(config["inference_settings"] or {})
+        providers = config["providers"]
+        if not providers:
+            # Let the model resolve configured or default providers for this rank.
+            return settings
+        if isinstance(providers, str):
+            providers = [providers]
+        settings["execution_provider"] = providers
+        settings["provider_options"] = [
+            {"device_id": str(local_rank)} if provider == "CUDAExecutionProvider" else {} for provider in providers
+        ]
+        return settings
+
+    @staticmethod
     def _evaluate_distributed_accuracy_worker(config) -> tuple[OliveModelOutput, list[Any]]:
         model_path = config["model_path"]
         local_rank = config["local_rank"]
         world_size = config["world_size"]
-        inference_settings = config["inference_settings"]
-        execution_providers = config["providers"]
         metric = Metric.from_json(config["metric"])
 
         import os
@@ -1512,11 +1525,7 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
 
         local_rank = MPI.COMM_WORLD.Get_rank()
 
-        inference_settings["execution_provider"] = execution_providers
-        inference_settings["provider_options"] = [
-            {"device_id": str(local_rank)} if provider == "CUDAExecutionProvider" else {}
-            for provider in execution_providers
-        ]
+        inference_settings = OnnxEvaluator._distributed_inference_settings(config, local_rank)
 
         model = ONNXModelHandler(model_path, inference_settings=inference_settings)
         dataloader, _, post_func = OnnxEvaluator.get_user_config(model.framework, metric)
@@ -1586,8 +1595,6 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
         model_path = config["model_path"]
         local_rank = config["local_rank"]
         world_size = config["world_size"]
-        inference_settings = config["inference_settings"]
-        execution_providers = config["providers"]
         metric = Metric.from_json(config["metric"])
 
         import os
@@ -1599,11 +1606,7 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
 
         local_rank = MPI.COMM_WORLD.Get_rank()
         warmup_num, repeat_test_num, sleep_num = get_latency_config_from_metric(metric)
-        inference_settings["execution_provider"] = execution_providers
-        inference_settings["provider_options"] = [
-            {"device_id": str(local_rank)} if provider == "CUDAExecutionProvider" else {}
-            for provider in execution_providers
-        ]
+        inference_settings = OnnxEvaluator._distributed_inference_settings(config, local_rank)
 
         model = ONNXModelHandler(model_path, inference_settings=inference_settings)
         dataloader, _, _ = OnnxEvaluator.get_user_config(model.framework, metric)
