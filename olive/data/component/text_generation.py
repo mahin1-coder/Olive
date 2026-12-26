@@ -472,8 +472,8 @@ def get_text(
     else:
         raise ValueError("None of formatting_func, template, or cols is specified")
     if add_special_tokens:
-        # add bos and eos tokens
-        text = f"{tokenizer.bos_token} {text} {tokenizer.eos_token}"
+        # Some tokenizers define only one of the two boundary tokens.
+        text = " ".join(token for token in (tokenizer.bos_token, text, tokenizer.eos_token) if token is not None)
     return text
 
 

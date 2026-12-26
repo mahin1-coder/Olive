@@ -313,3 +313,26 @@ def test_text_gen_pre_process_does_not_warn_when_line_by_line_random_delivers_ma
     # assert
     assert len(result) == 4
     assert not caplog.records
+
+
+@pytest.mark.parametrize(
+    ("bos", "eos", "expected"),
+    [
+        ("<s>", "</s>", [3, 5, 4]),
+        (None, "</s>", [5, 4]),
+        ("<s>", None, [3, 5]),
+        (None, None, [5]),
+    ],
+)
+def test_text_gen_pre_process_uses_only_available_special_tokens(bos, eos, expected):
+    tokenizer = FakeTokenizer()
+    tokenizer.bos_token = bos
+    tokenizer.eos_token = eos
+    kwargs = get_kwargs(1, strategy=TextGenStrategy.LINE_BY_LINE, add_special_tokens=True, pad_to_max_len=False)
+
+    result = text_gen_pre_process(Dataset.from_dict({"text": ["hello"]}), tokenizer, kwargs)
+
+    # FakeTokenizer represents each word by its length.
+    inputs, labels = result[0]
+    assert inputs["input_ids"].tolist() == expected
+    assert labels.tolist() == expected
