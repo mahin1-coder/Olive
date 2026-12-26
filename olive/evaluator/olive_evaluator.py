@@ -1495,7 +1495,7 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
         return latencies
 
     @staticmethod
-    def _evaluate_distributed_accuracy_worker(config) -> tuple[list[Any], list[Any]]:
+    def _evaluate_distributed_accuracy_worker(config) -> tuple[OliveModelOutput, list[Any]]:
         model_path = config["model_path"]
         local_rank = config["local_rank"]
         world_size = config["world_size"]
@@ -1568,13 +1568,15 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
             cfg["providers"] = execution_providers
             args.append(cfg)
 
+        preds = []
+        targets = []
+        logits = []
         with MPIPoolExecutor(max_workers=model.num_ranks) as executor:
-            results = executor.map(OnnxEvaluator._evaluate_distributed_accuracy_worker, args)
-            executor.shutdown()
+            for output, rank_targets in executor.map(OnnxEvaluator._evaluate_distributed_accuracy_worker, args):
+                preds.extend(output.preds)
+                logits.extend(output.logits)
+                targets.extend(rank_targets)
 
-        preds = [x for p, _, _ in results for x in p]
-        targets = [x for _, t, _ in results for x in t]
-        logits = [x for _, _, logit in results for x in logit]
         model_output = OliveModelOutput(preds, logits)
         OliveEvaluator.save_sample_log(metric.name, metric.sample_log_dir, model_output, targets, metric.sample_log_num)
         return OliveEvaluator.compute_accuracy(metric, model_output, targets)
