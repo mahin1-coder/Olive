@@ -1634,7 +1634,7 @@ class OnnxEvaluator(_OliveEvaluator, OnnxEvaluatorMixin):
                 session.run_with_iobinding(io_bind_op)
             else:
                 session.run(None, input_feed)
-            if i > warmup_num:
+            if i >= warmup_num:
                 latencies.append(time.perf_counter() - start_time)
             time.sleep(sleep_num)
 
