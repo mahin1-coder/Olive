@@ -24,7 +24,12 @@ class MetricResult(ConfigDictBase):
         return self.root[joint_metric_key(metric_name, sub_type_name)].value
 
     def get_all_sub_type_metric_value(self, metric_name):
-        return {k.split(self.delimiter)[-1]: v.value for k, v in self.root.items() if k.startswith(metric_name)}
+        values = {}
+        for key, result in self.root.items():
+            name, separator, subtype = key.rpartition(self.delimiter)
+            if separator and name == metric_name:
+                values[subtype] = result.value
+        return values
 
     def __str__(self) -> str:
         repr_obj = {k: v.value for k, v in self.root.items()}

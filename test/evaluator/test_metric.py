@@ -71,3 +71,17 @@ class TestEvaluation:
         for metric in metrics:
             assert metric.user_config, "user_config should not be None anytime"
             assert metric.name in ["accuracy", "hf_accuracy", "latency", "test"]
+
+
+def test_grouped_metric_result_uses_exact_name():
+    from olive.evaluator import MetricResult, SubMetricResult, flatten_metric_result
+
+    def latency(value):
+        return MetricResult(root={"avg": SubMetricResult(value=value, priority=1, higher_is_better=False)})
+
+    metrics = {"latency": latency(10), "latency_gpu": latency(20), "latency-p95": latency(30)}
+    for entries in (metrics, dict(reversed(metrics.items()))):
+        result = flatten_metric_result(entries)
+        for name, expected in metrics.items():
+            assert result.get_all_sub_type_metric_value(name) == {"avg": expected.root["avg"].value}
+        assert result.get_all_sub_type_metric_value("lat") == {}
