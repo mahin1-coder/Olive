@@ -503,6 +503,47 @@ class TestRTNQuantization:
             f"Shared weight should produce same quantized initializer name: {quant_data_names}"
         )
 
+    @pytest.mark.parametrize("gather_first", [True, False])
+    def test_rtn_quantization_shares_only_compatible_packed_layouts(self, tmp_path, gather_first):
+        """Gather packs rows while MatMul packs columns of the same initializer."""
+        weight = np.arange(16 * 32, dtype=np.float32).reshape(16, 32) - 128
+        quantizer = create_pass_from_dict(
+            OnnxBlockWiseRtnQuantization, {"block_size": 16, "is_symmetric": False}, disable_search=True
+        )
+
+        def quantize(shared):
+            initializers = [onnx.numpy_helper.from_array(weight, name="W")]
+            if not shared:
+                initializers.append(onnx.numpy_helper.from_array(weight, name="copy"))
+            nodes = [
+                onnx.helper.make_node("Gather", ["W", "i"], ["vectors"]),
+                onnx.helper.make_node("MatMul", ["x", "W" if shared else "copy"], ["scores"]),
+            ]
+            graph = onnx.helper.make_graph(
+                nodes if gather_first else nodes[::-1],
+                "mixed_layouts",
+                [
+                    onnx.helper.make_tensor_value_info("i", onnx.TensorProto.INT64, [1]),
+                    onnx.helper.make_tensor_value_info("x", onnx.TensorProto.FLOAT, [1, 16]),
+                ],
+                [onnx.helper.make_tensor_value_info(y, onnx.TensorProto.FLOAT, [1, 32]) for y in ("vectors", "scores")],
+                initializers,
+            )
+            model = onnx.helper.make_model(graph, ir_version=10, opset_imports=[onnx.helper.make_opsetid("", 13)])
+            path = tmp_path / f"mixed_{shared}.onnx"
+            onnx.save(model, path)
+            result = quantizer.run(ONNXModelHandler(model_path=str(path)), tmp_path / f"quant_{shared}.onnx")
+            return {
+                node.op_type: [v.const_value.numpy() for v in node.inputs if v.is_initializer()]
+                for node in ir.load(result.model_path).graph
+            }
+
+        actual, reference = quantize(True), quantize(False)
+        for op in ("GatherBlockQuantized", "MatMulNBits"):
+            assert len(actual[op]) == len(reference[op]) == 3
+            for packed, expected in zip(actual[op], reference[op]):
+                np.testing.assert_array_equal(packed, expected)
+
     def test_rtn_quantization_removes_unused_initializers(self, matmul_model_path, tmp_path):
         """After quantization, original FP32 weight initializers should be removed."""
         olive_model = ONNXModelHandler(model_path=str(matmul_model_path))

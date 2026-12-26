@@ -105,9 +105,10 @@ class OnnxBlockWiseRtnQuantization(Pass):
         nodes_to_exclude = nodes_to_exclude or []
         nodes_to_include = nodes_to_include or []
 
-        # Track initializer names already registered across all nodes
-        # to handle shared weights (e.g., pos_embed used by multiple Gather nodes).
-        globally_registered = {}
+        # The same weight can be packed by row for Gather and by column for MatMul.
+        # Share only within one layout, independently of the generated names.
+        packed_inputs = {}
+        reserved_names = set(ir.convenience.create_value_mapping(ir_model.graph))
 
         ir_model.graph.sort()
         for node in ir_model.graph.all_nodes():
@@ -146,23 +147,22 @@ class OnnxBlockWiseRtnQuantization(Pass):
                 )
 
                 if quantized_node.op_type in (OpType.MatMulNBits, OpType.GatherBlockQuantized):
-                    registered = {}
-                    for input_value in quantized_node.inputs:
-                        if input_value.const_value is not None:
-                            if input_value.name in globally_registered:
-                                # Already registered by a previous node (shared weight),
-                                # replace with the existing initializer.
-                                ir.convenience.replace_all_uses_with(input_value, globally_registered[input_value.name])
-                            elif input_value.name not in registered:
-                                initializer_graph.register_initializer(input_value)
-                                registered[input_value.name] = input_value
-                                globally_registered[input_value.name] = input_value
-                            else:
-                                logger.debug(
-                                    "Found duplicated initializer %s, replace all uses with the first one.",
-                                    input_value.name,
-                                )
-                                ir.convenience.replace_all_uses_with(input_value, registered[input_value.name])
+                    for index, input_value in enumerate(quantized_node.inputs):
+                        if index == 1 - weight_idx:
+                            # The original activation or Gather indices are not generated weights.
+                            continue
+                        key = (node.inputs[weight_idx], node.op_type, index)
+                        if key in packed_inputs:
+                            quantized_node.replace_input_with(index, packed_inputs[key])
+                            continue
+                        base_name = input_value.name
+                        suffix = 0
+                        while input_value.name in reserved_names:
+                            suffix += 1
+                            input_value.name = f"{base_name}_{suffix}"
+                        reserved_names.add(input_value.name)
+                        initializer_graph.register_initializer(input_value)
+                        packed_inputs[key] = input_value
 
                     ir.convenience.replace_nodes_and_values(
                         node.graph, node, [node], [quantized_node], node.outputs, quantized_node.outputs
