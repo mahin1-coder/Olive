@@ -61,3 +61,20 @@ class TestDataset:
         result = dataset[0]
         assert isinstance(result, dict)
         assert result == {"input_1": [0, 0], "input_2": [0, 0, 0]}
+
+
+def test_classification_dataset_pairs_transformed_features_and_label():
+    """A transform can resample a row on every access."""
+    from itertools import count
+
+    draws = count()
+
+    def transform(batch):
+        samples = [value + next(draws) for value in batch["value"]]
+        return {"feature": samples, "target": samples}
+
+    source = HFDataset.from_dict({"value": [7]}).with_transform(transform)
+    dataset = ClassificationDataset(source, "target")
+
+    assert dataset[0] == ({"feature": 7}, 7)
+    assert dataset[0] == ({"feature": 8}, 8)

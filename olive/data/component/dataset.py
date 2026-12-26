@@ -55,8 +55,8 @@ class ClassificationDataset(TorchDataset):
         return self.effective_len
 
     def __getitem__(self, index):
-        data = {k: v for k, v in self.data[index].items() if k != self.label_col}
-        label = self.data[index][self.label_col]
+        data = dict(self.data[index])
+        label = data.pop(self.label_col)
         return data, label
 
 
