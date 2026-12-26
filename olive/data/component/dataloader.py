@@ -132,6 +132,7 @@ class LLMAugmentedDataLoader:
 
         self.position_ids = "position_ids" in self.io_config["input_names"]
         self.past_seq_len = "past_seq_len" in self.io_config["input_names"]
+        self.total_seq_len = "total_seq_len" in self.io_config["input_names"]
         self.kv_info = get_kv_info(self.io_config)
         if self.kv_info and not all(isinstance(self.kv_info[key], int) for key in ("num_kv_heads", "head_size")):
             # onnxruntime-genai exports the KV cache head size symbolically, so the concrete
@@ -169,6 +170,7 @@ class LLMAugmentedDataLoader:
                 batch = data
                 label = None
             assert isinstance(batch, dict), "Only support dict type batch data"
+            batch = batch.copy()
 
             if self.kv_info and self.kv_info["past_names"][0] not in batch:
                 # always use all tokens for prefill, later passes can sync quant params between past and present
@@ -180,11 +182,8 @@ class LLMAugmentedDataLoader:
                     # No GQA: one unattended past token so that the calibrator data collection works
                     attention_mask = torch.cat([torch.zeros_like(attention_mask[:, :1]), attention_mask], dim=-1)
 
-                batch = {
-                    "input_ids": batch["input_ids"],
-                    "attention_mask": attention_mask,
-                    **self.get_empty_kv_cache(batch["input_ids"].shape[0], self.kv_info, self.has_gqa),
-                }
+                batch["attention_mask"] = attention_mask
+                batch.update(self.get_empty_kv_cache(batch["input_ids"].shape[0], self.kv_info, self.has_gqa))
             self.add_extra_inputs(batch)
             yield batch, label
             if progress_bar:
@@ -207,9 +206,11 @@ class LLMAugmentedDataLoader:
             batch["position_ids"] = (attention_mask.cumsum(-1) - 1)[:, -batch["input_ids"].shape[-1] :]
         if self.past_seq_len and "past_seq_len" not in batch:
             # past seq len: past tokens
-            # attention mask: past + current tokens
             batch["past_seq_len"] = attention_mask.sum(-1, keepdim=True) - 1
+        if self.total_seq_len and "total_seq_len" not in batch:
+            # attention mask: past + current tokens
             batch["total_seq_len"] = torch.tensor(attention_mask.shape[-1])
+        if self.past_seq_len and "attention_mask" not in self.io_config["input_names"]:
             del batch["attention_mask"]
 
     @staticmethod
