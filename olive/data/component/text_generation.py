@@ -185,6 +185,7 @@ def text_gen_pre_process(dataset, tokenizer, all_kwargs):
 
     The input dataset is expected to have one or more text columns.
     Depending on the strategy, the sequences are either joined together or processed individually.
+    If no non-empty rows remain after formatting, return an empty dataset.
     """
     import torch
     from datasets import Dataset as HFDataset
@@ -212,11 +213,15 @@ def text_gen_pre_process(dataset, tokenizer, all_kwargs):
             )
         }
     )
-    text_list = [text for text in dataset["text"] if text]  # remove empty strings
+    # Mapping an empty Dataset does not create the output column.
+    texts = [] if isinstance(dataset, HFDataset) and len(dataset) == 0 else dataset["text"]
+    text_list = [text for text in texts if text]
     total_examples = len(text_list)  # total number of examples
 
     tokenized_inputs = {"input_ids": [], "labels": [], "attention_mask": []}
-    if "join" in args.strategy:
+    if not total_examples:
+        logger.debug("Skipping tokenization because no non-empty rows remain after formatting.")
+    elif "join" in args.strategy:
         joiner_tokens = tokenizer.encode(args.joiner, add_special_tokens=False) if args.joiner else []
 
         if args.strategy != TextGenStrategy.JOIN_RANDOM:
@@ -398,6 +403,9 @@ def get_sample_shortfall_hint(args: TextGenParams, total_examples: int) -> str:
 
     The cause and the effective remedies are different for each strategy, so the hint is strategy specific.
     """
+    if not total_examples:
+        return "No non-empty rows remain after formatting. Check the dataset split and text columns."
+
     if args.strategy == TextGenStrategy.JOIN_RANDOM:
         # samples are drawn from random start positions and may overlap, so the corpus only ever needs
         # max_seq_len tokens in total, i.e. max_samples does not change the requirement

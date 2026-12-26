@@ -336,3 +336,17 @@ def test_text_gen_pre_process_uses_only_available_special_tokens(bos, eos, expec
     inputs, labels = result[0]
     assert inputs["input_ids"].tolist() == expected
     assert labels.tolist() == expected
+
+
+@pytest.mark.parametrize(
+    "strategy", [TextGenStrategy.JOIN, TextGenStrategy.JOIN_RANDOM, TextGenStrategy.LINE_BY_LINE_RANDOM]
+)
+def test_text_gen_pre_process_reports_no_samples_for_empty_rows(strategy, caplog):
+    dataset = Dataset.from_dict({"text": ["", ""]})
+    kwargs = get_kwargs(2, strategy=strategy, random_seed=7)
+
+    with caplog.at_level(logging.WARNING, logger="olive.data.component.text_generation"):
+        result = text_gen_pre_process(dataset, FakeTokenizer(), kwargs)
+
+    assert len(result) == 0
+    assert "Only 0 samples were generated but max_samples=2 was requested" in caplog.text
