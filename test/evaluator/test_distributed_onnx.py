@@ -26,15 +26,15 @@ def test_distributed_accuracy_collects_worker_pairs_once(monkeypatch):
     model = MagicMock(num_ranks=2)
     metric = MagicMock(sample_log_num=0)
     with patch.object(oe.OliveEvaluator, "compute_accuracy") as compute:
-        result = oe.OnnxEvaluator()._evaluate_distributed_accuracy(
+        result = oe.OnnxEvaluator()._evaluate_distributed_accuracy(  # pylint: disable=protected-access
             model, metric, oe.Device.GPU, ["CUDAExecutionProvider"]
         )
     assert result is compute.return_value
     compute.assert_called_once_with(metric, oe.OliveModelOutput([0, 1, 1], [[3, 1], [1, 5], [2, 3]]), [0, 0, 1])
 
 
-@pytest.fixture
-def worker(monkeypatch):
+@pytest.fixture(name="worker")
+def worker_fixture(monkeypatch):
     mpi = MagicMock()
     mpi.MPI.COMM_WORLD.Get_rank.return_value = 1
     monkeypatch.setitem(sys.modules, "mpi4py", mpi)
@@ -65,7 +65,7 @@ def worker(monkeypatch):
 def test_distributed_latency_counts_every_measured_run(monkeypatch, worker, warmup, repeats):
     config, model = worker
     monkeypatch.setattr(oe, "get_latency_config_from_metric", lambda _: (warmup, repeats, 0))
-    times = oe.OnnxEvaluator._evaluate_distributed_latency_worker(config)
+    times = oe.OnnxEvaluator._evaluate_distributed_latency_worker(config)  # pylint: disable=protected-access
     assert model.prepare_session.return_value.run.call_count == warmup + repeats
     assert len(times) == repeats
     assert all(duration >= 0 for duration in times)

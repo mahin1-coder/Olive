@@ -38,7 +38,9 @@ class FakeEncoding(dict):
 class FakeTokenizer:
     """Minimal word level tokenizer so the tests don't need to download a real tokenizer."""
 
-    def __init__(self, pad_token_id: int = 0):
+    def __init__(self, pad_token_id: int = 0, *, bos_token=None, eos_token=None):
+        self.bos_token = bos_token
+        self.eos_token = eos_token
         self.padding_side = "right"
         self.pad_token_id = pad_token_id
 
@@ -325,9 +327,7 @@ def test_text_gen_pre_process_does_not_warn_when_line_by_line_random_delivers_ma
     ],
 )
 def test_text_gen_pre_process_uses_only_available_special_tokens(bos, eos, expected):
-    tokenizer = FakeTokenizer()
-    tokenizer.bos_token = bos
-    tokenizer.eos_token = eos
+    tokenizer = FakeTokenizer(bos_token=bos, eos_token=eos)
     kwargs = get_kwargs(1, strategy=TextGenStrategy.LINE_BY_LINE, add_special_tokens=True, pad_to_max_len=False)
 
     result = text_gen_pre_process(Dataset.from_dict({"text": ["hello"]}), tokenizer, kwargs)
