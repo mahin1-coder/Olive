@@ -377,7 +377,11 @@ class OnnxBlockWiseRtnQuantization(Pass):
         min_val = np.minimum(data.min(axis=1, keepdims=True), 0)
         max_val = np.maximum(data.max(axis=1, keepdims=True), 0)
 
-        scale = (max_val - min_val) / float(qmax)
+        # The range may exceed FP16 even when the resulting scale is representable.
+        if data.dtype == np.float16:
+            scale = (np.subtract(max_val, min_val, dtype=np.float32) / qmax).astype(data.dtype)
+        else:
+            scale = (max_val - min_val) / float(qmax)
         zero_point = np.where(scale == 0, mid, -min_val / scale).round().clip(0, qmax).astype(np.uint8)
         quantized_slice = np.where(scale == 0, mid, data / scale + zero_point).round().clip(0, qmax).astype(np.uint8)
 

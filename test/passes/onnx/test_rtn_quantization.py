@@ -22,6 +22,17 @@ SKIP_8BIT_MATMUL = version.parse(ort_version) < version.parse("1.22.0")
 
 
 class TestRTNQuantization:
+    @pytest.mark.parametrize("bits", [4, 8])
+    def test_asymmetric_gather_scale_avoids_fp16_range_overflow(self, bits):
+        data = np.array([[[-40000], [35008]], [[-1], [2]]], dtype=np.float16)
+        with np.errstate(over="raise"):
+            # pylint: disable-next=protected-access
+            quantized, scales, zeros = OnnxBlockWiseRtnQuantization._quant_slice_asymmetric(data, bits)
+        expected = np.array([[[75008]], [[3]]], dtype=np.float32) / (2**bits - 1)
+        assert scales.dtype == data.dtype
+        np.testing.assert_array_equal(scales, expected.astype(data.dtype))
+        assert np.isfinite((quantized.astype(np.float16) - zeros) * scales).all()
+
     @pytest.fixture
     def matmul_model_path(self, tmp_path):
         """Create a simple ONNX model with a MatMul op and save it to a temporary file."""

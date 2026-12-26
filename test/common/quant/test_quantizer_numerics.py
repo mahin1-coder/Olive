@@ -25,6 +25,16 @@ def test_symmetric_nonnegative_groups_preserve_scale_under_sign_flip(dtype, bits
     assert positive_scales.dtype == dtype
 
 
+@pytest.mark.parametrize("bits", [4, 8])
+def test_asymmetric_scale_avoids_fp16_range_overflow(bits):
+    quantizer = WeightQuantizer(bits=bits, symmetric=False, group_size=-1)
+    weight = torch.tensor([[-40000, 35008], [-1, 2]], dtype=torch.float16)
+    scales, zeros = quantizer.find_qparams(weight)
+    expected = torch.tensor([[75008], [3]], dtype=torch.float32) / (2**bits - 1)
+    torch.testing.assert_close(scales, expected.half(), rtol=0, atol=0)
+    assert torch.isfinite(quantizer.fake_quantize(weight, scales, zeros)).all()
+
+
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 def test_symmetric_scale_avoids_intermediate_range_overflow(dtype):
     quantizer = WeightQuantizer(bits=4, symmetric=True, group_size=32)

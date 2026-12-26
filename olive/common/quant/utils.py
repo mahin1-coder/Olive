@@ -109,10 +109,15 @@ class WeightQuantizer:
         min_val[zero_pair] = -1
         max_val[zero_pair] = 1
 
-        # Avoid doubling the absolute bound before dividing: that can overflow.
-        scales = (
-            max_val / ((self.maxq - self.minq) / 2) if self.symmetric else (max_val - min_val) / (self.maxq - self.minq)
-        )
+        qrange = self.maxq - self.minq
+        if self.symmetric:
+            # Avoid doubling the absolute bound before dividing: that can overflow.
+            scales = max_val / (qrange / 2)
+        elif tensor.dtype == torch.float16:
+            # The difference of two finite FP16 extrema can overflow before division.
+            scales = ((max_val.float() - min_val.float()) / qrange).to(tensor.dtype)
+        else:
+            scales = (max_val - min_val) / qrange
         if validate_int3 and (not torch.isfinite(scales).all() or torch.any(~zero_pair & (scales == 0))):
             raise ValueError("INT3 stored scales overflow or underflow")
         min_positive = torch.nextafter(
