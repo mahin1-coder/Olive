@@ -3,6 +3,7 @@
 # Licensed under the MIT License.
 # --------------------------------------------------------------------------
 
+import re
 from pathlib import Path
 from typing import Optional, Union
 
@@ -268,9 +269,12 @@ class TransformersDummyDataset(TorchDataset):
 
     def enable_past_present_share_buffer(self, ort_inputs: dict, past_seq_len: int, max_seq_len: int):
         """Enable past-present share buffer for GQA. For ONNX model + FP16 + GQA only."""
+        cache_patterns = [
+            re.escape(name).replace("<id>", r"\d+") for name in (self.ort_past_key_name, self.ort_past_value_name)
+        ]
         for k, v in ort_inputs.items():
             # Allocate new buffers with max_seq_len for GQA
-            if "past_key_values" in k:
+            if any(re.fullmatch(pattern, k) for pattern in cache_patterns):
                 # Copy v (BxSxPxH) into new_v (BxSxMxH)
                 num_heads, _, head_size = v.shape
                 new_v = torch.zeros((num_heads, max_seq_len, head_size), dtype=v.dtype)

@@ -3,9 +3,11 @@
 # Licensed under the MIT License.
 # --------------------------------------------------------------------------
 
+import pytest
+import torch
 from datasets import Dataset as HFDataset
 
-from olive.data.component.dataset import BaseDataset, ClassificationDataset, DummyDataset
+from olive.data.component.dataset import BaseDataset, ClassificationDataset, DummyDataset, TransformersDummyDataset
 
 
 def get_dict_dataset(length=256, max_samples=None):
@@ -78,3 +80,23 @@ def test_classification_dataset_pairs_transformed_features_and_label():
 
     assert dataset[0] == ({"feature": 7}, 7)
     assert dataset[0] == ({"feature": 8}, 8)
+
+
+@pytest.mark.parametrize("custom_names", [False, True])
+def test_transformers_dummy_dataset_shared_kv_pads_named_cache(monkeypatch, custom_names):
+    """Custom ONNX input names should get the same shared buffers as the default names."""
+    names = {"ort_past_key_name": "past_key_<id>", "ort_past_value_name": "past_value_<id>"} if custom_names else {}
+    dataset = TransformersDummyDataset(
+        "local", seq_len=1, past_seq_len=2, max_seq_len=5, use_fp16=True, shared_kv=True, **names
+    )
+    keys = torch.arange(12, dtype=torch.float16).reshape(2, 2, 3)
+    past = [(keys, keys + 12), (keys + 24, keys + 36)]
+    sample = (torch.tensor([9]), torch.ones(3), torch.tensor([2]), past)
+    monkeypatch.setattr(dataset, "get_merged_sample_with_past_kv_inputs", lambda **_: sample)
+
+    inputs, _ = dataset[0]
+    for name, original in dataset.flatten_past_kv_inputs(past).items():
+        expected = torch.nn.functional.pad(original, (0, 0, 0, 3))
+        torch.testing.assert_close(inputs[name], expected, rtol=0, atol=0)
+    assert inputs["input_ids"].tolist() == [9]
+    assert inputs["attention_mask"].tolist() == [1, 1, 1]
