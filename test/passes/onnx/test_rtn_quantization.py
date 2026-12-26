@@ -384,6 +384,35 @@ class TestRTNQuantization:
 
         assert found, "No GatherBlockQuantized node found for 8-bit quantization"
 
+    @pytest.mark.parametrize("dtype", [np.int32, np.int64])
+    def test_rtn_quantization_preserves_integer_gather_data(self, tmp_path, dtype):
+        ids = np.arange(32, dtype=dtype).reshape(2, 16)
+        table = onnx.numpy_helper.from_array(ids, name="ids")
+        embedding = onnx.numpy_helper.from_array(ids.astype(np.float32), name="embedding")
+        graph = onnx.helper.make_graph(
+            [
+                onnx.helper.make_node("Gather", ["ids", "i"], ["position_ids"]),
+                onnx.helper.make_node("Gather", ["embedding", "i"], ["vectors"]),
+            ],
+            "mixed_gather",
+            [onnx.helper.make_tensor_value_info("i", onnx.TensorProto.INT64, [1])],
+            [
+                onnx.helper.make_tensor_value_info("position_ids", table.data_type, [1, 16]),
+                onnx.helper.make_tensor_value_info("vectors", embedding.data_type, [1, 16]),
+            ],
+            [table, embedding],
+        )
+        path = tmp_path / "mixed.onnx"
+        onnx.save(onnx.helper.make_model(graph, ir_version=10, opset_imports=[onnx.helper.make_opsetid("", 13)]), path)
+        quantizer = create_pass_from_dict(OnnxBlockWiseRtnQuantization, {"block_size": 16}, disable_search=True)
+        result = quantizer.run(ONNXModelHandler(model_path=str(path)), tmp_path / "mixed_quant.onnx")
+        model = ir.load(result.model_path)
+        assert {node.outputs[0].name: node.op_type for node in model.graph} == {
+            "position_ids": "Gather",
+            "vectors": "GatherBlockQuantized",
+        }
+        np.testing.assert_array_equal(model.graph.initializers["ids"].const_value.numpy(), ids)
+
     def test_rtn_quantization_gather_quantize_axis_forced_to_last_dim(self, gather_model_path, tmp_path):
         """Regardless of axis config, gather quantize_axis is forced to data_rank - 1."""
         olive_model = ONNXModelHandler(model_path=str(gather_model_path))

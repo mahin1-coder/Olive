@@ -126,6 +126,13 @@ class OnnxBlockWiseRtnQuantization(Pass):
                     logger.debug("skip to quantize %s as it has no initializer", node_name)
                     continue
 
+                if node.op_type == OpType.Gather and node.inputs[0].const_value.dtype not in (
+                    ir.DataType.FLOAT,
+                    ir.DataType.FLOAT16,
+                ):
+                    logger.debug("Skip Gather %s: expected FP32 or FP16 embedding data.", node_name)
+                    continue
+
                 if node.op_type == str(OpType.Gather) and bits not in (4, 8):
                     logger.warning(
                         "Gather quantization is only implemented for 4-bit and 8-bit. Skip node %s (bits=%d).",
