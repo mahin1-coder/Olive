@@ -335,3 +335,22 @@ def test_fuse_skip_rms_normalization_preserves_non_matches(tmp_path, kwargs):
     assert counts.get("SkipSimplifiedLayerNormalization", 0) == 0
     assert counts["Add"] == 1
     assert counts["RMSNormalization"] == 1
+
+
+@pytest.mark.parametrize("include_bias", [True, False])
+@pytest.mark.parametrize("dropped_axis", [0, 3, None])
+def test_fuse_layer_normalization_respects_keepdims(tmp_path, include_bias, dropped_axis):
+    # A dropped last dimension still broadcasts on a square input, but along the wrong axis.
+    model = _build_decomposed_layer_normalization(include_bias=include_bias)
+    for value in (model.graph.input[0], model.graph.output[0]):
+        value.type.tensor_type.shape.dim[1].dim_value = 8
+    for index in (0, 3):
+        node = model.graph.node[index]
+        del node.attribute[:]
+        if index == dropped_axis:
+            node.attribute.append(helper.make_attribute("keepdims", 0))
+
+    output = _run_surgery(model, tmp_path, "FuseLayerNormalization", "broadcast")
+    counts = _count_ops(output)
+    assert counts["LayerNormalization"] == int(dropped_axis is None)
+    assert counts["ReduceMean"] == (0 if dropped_axis is None else 2)

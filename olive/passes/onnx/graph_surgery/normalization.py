@@ -26,7 +26,7 @@ def _check_last_axis(value, name: str) -> str | None:
     return None
 
 
-def _check_layer_normalization_constants(exponent, epsilon, first_axes, second_axes):
+def _check_layer_normalization(exponent, epsilon, first_axes, second_axes, mean, variance):
     result = pattern.MatchResult()
     if error := check_scalar_constant(exponent, 2.0, "Pow exponent"):
         return result.fail(error)
@@ -40,7 +40,9 @@ def _check_layer_normalization_constants(exponent, epsilon, first_axes, second_a
     if epsilon_value <= 0 or epsilon_value > 1.0:
         return result.fail(f"Epsilon {epsilon_value} is outside the expected range (0, 1]")
 
-    for name, axes in (("first", first_axes), ("second", second_axes)):
+    for name, axes, output in (("first", first_axes, mean), ("second", second_axes, variance)):
+        if output.producer().attributes.get_int("keepdims", 1) != 1:
+            return result.fail(f"ReduceMean {name} must retain the normalized dimension")
         if error := _check_last_axis(axes, name):
             return result.fail(error)
     return result
@@ -48,18 +50,18 @@ def _check_layer_normalization_constants(exponent, epsilon, first_axes, second_a
 
 class _LayerNormalization(pattern.RewriteRuleClassBase):
     def pattern(self, op, x, first_axes, exponent, second_axes, epsilon, weight, bias):
-        mean = op.ReduceMean(x, first_axes, _allow_other_attributes=True)
+        mean = op.ReduceMean(x, first_axes, _outputs=["mean"], _allow_other_attributes=True)
         difference = op.Sub(x, mean)
         squared = op.Pow(difference, exponent)
-        variance = op.ReduceMean(squared, second_axes, _allow_other_attributes=True)
+        variance = op.ReduceMean(squared, second_axes, _outputs=["variance"], _allow_other_attributes=True)
         variance_epsilon = op.Add(variance, epsilon)
         standard_deviation = op.Sqrt(variance_epsilon)
         normalized = op.Div(difference, standard_deviation)
         scaled = op.Mul(normalized, weight)
         return op.Add(scaled, bias)
 
-    def check(self, context, exponent, epsilon, first_axes, second_axes, **_):
-        return _check_layer_normalization_constants(exponent, epsilon, first_axes, second_axes)
+    def check(self, context, exponent, epsilon, first_axes, second_axes, mean, variance, **_):
+        return _check_layer_normalization(exponent, epsilon, first_axes, second_axes, mean, variance)
 
     def rewrite(self, op, x, weight, bias, epsilon, **_):
         epsilon_value = float(epsilon.const_value.numpy().flat[0])
@@ -68,17 +70,17 @@ class _LayerNormalization(pattern.RewriteRuleClassBase):
 
 class _LayerNormalizationNoBias(pattern.RewriteRuleClassBase):
     def pattern(self, op, x, first_axes, exponent, second_axes, epsilon, weight):
-        mean = op.ReduceMean(x, first_axes, _allow_other_attributes=True)
+        mean = op.ReduceMean(x, first_axes, _outputs=["mean"], _allow_other_attributes=True)
         difference = op.Sub(x, mean)
         squared = op.Pow(difference, exponent)
-        variance = op.ReduceMean(squared, second_axes, _allow_other_attributes=True)
+        variance = op.ReduceMean(squared, second_axes, _outputs=["variance"], _allow_other_attributes=True)
         variance_epsilon = op.Add(variance, epsilon)
         standard_deviation = op.Sqrt(variance_epsilon)
         normalized = op.Div(difference, standard_deviation)
         return op.Mul(normalized, weight, _outputs=["norm_output"])
 
-    def check(self, context, exponent, epsilon, first_axes, second_axes, norm_output, **_):
-        result = _check_layer_normalization_constants(exponent, epsilon, first_axes, second_axes)
+    def check(self, context, exponent, epsilon, first_axes, second_axes, mean, variance, norm_output, **_):
+        result = _check_layer_normalization(exponent, epsilon, first_axes, second_axes, mean, variance)
         if not result:
             return result
 
